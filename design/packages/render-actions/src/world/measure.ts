@@ -57,12 +57,24 @@ export interface WorldMeasurement {
  *
  * A save folder keeps the overworld at its root and the two vanilla extra dimensions in
  * `DIM-1` and `DIM1`; anything a datapack or mod adds lives under `dimensions/<namespace>/<path>`.
+ *
+ * The overworld also gets the `dimensions/` fallback, exactly as the nether and the end
+ * already did. Leaving it out was an asymmetry rather than a rule: a server save that
+ * keeps every dimension under `dimensions/minecraft/<name>/region` - which is what a
+ * Paper-style backup of a modern world actually looks like - resolved to one candidate,
+ * found the empty `region/` the save still carries, and was reported as a world with
+ * nothing generated in it. The world was fine; the only place it was ever looked for was
+ * the one place it was not.
  */
 export function regionDirectoryCandidates(worldDirectory: string, dimension: string): string[] {
     const normalized = dimension.includes(":") ? dimension : "minecraft:" + dimension;
     const [namespace = "minecraft", path = "overworld"] = normalized.split(":", 2);
 
-    if (normalized === "minecraft:overworld") return [join(worldDirectory, "region")];
+    if (normalized === "minecraft:overworld")
+        return [
+            join(worldDirectory, "region"),
+            join(worldDirectory, "dimensions", namespace, path, "region"),
+        ];
     if (normalized === "minecraft:the_nether")
         return [
             join(worldDirectory, "DIM-1", "region"),

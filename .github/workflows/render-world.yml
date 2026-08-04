@@ -208,6 +208,33 @@ jobs:
           pnpm --filter "@material-bluemap/render-actions..." run build
           pnpm --filter "@material-bluemap/parts" run build
 
+      # A hosted runner's root volume arrives with tens of gigabytes of preinstalled
+      # toolchains this job never opens - the Android SDK, the .NET SDK, GHC, the CodeQL
+      # bundles. A world arrives as parts, becomes a joined archive and then an unpacked
+      # tree, and the peak of those is what decides whether it fits at all, so the space
+      # is reclaimed before the first byte is downloaded rather than discovered missing
+      # halfway through an unzip. The `df` either side is the point: it puts the real
+      # headroom in the log as a number, so "too big for a hosted runner" is a
+      # measurement rather than a guess.
+      - name: Make room for the world
+        if: inputs.world-source != 'repository'
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "Before:"
+          df -h / /mnt 2>/dev/null || df -h /
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/share/swift \
+            /usr/local/share/powershell \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL 2>/dev/null || true
+          echo "After:"
+          df -h / /mnt 2>/dev/null || df -h /
+
       - name: Fetch the world
         id: fetch
         shell: bash
@@ -402,12 +429,22 @@ jobs:
                 echo "::error::expected $archive after the download, and it is not there"
                 exit 1
               fi
+              # The parts go BEFORE the unpack, not after it. Peak disk is what decides
+              # whether a world fits, and holding the parts, the joined archive and the
+              # unpacked tree at the same instant is three copies of the world at once -
+              # for a 6.6 GB world, about 20 GB against a runner that does not have it.
+              # Dropping the parts here costs nothing: they have already been checked
+              # against the release's own digests and the archive has already been checked
+              # against the digest derived from them, so everything they were evidence for
+              # has been proved. The peak becomes two copies rather than three.
+              rm -rf release-in
               echo "Unpacking $archive ($(du -h "$archive" | cut -f1))"
+              df -h . | tail -1
               unzip -q "$archive" -d world-in
-              # The parts and the joined archive both go before the render starts. A 6.6 GB
-              # world is 6.6 GB of parts plus 6.6 GB of archive plus the unpacked tree, and
-              # a runner does not have room for all three.
-              rm -rf release-in "$archive"
+              rm -f "$archive"
+              echo "Unpacked. Disk now:"
+              df -h . | tail -1
+              du -sh world-in | cut -f1 | sed 's/^/world size: /'
               ;;
           esac
           echo "Contents of world-in:"

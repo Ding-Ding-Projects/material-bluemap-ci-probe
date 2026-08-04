@@ -100,12 +100,24 @@ describe("measuring a generated world", () => {
 
 describe("dimension to region directory", () => {
     it("puts the overworld at the world root and the others where minecraft does", () => {
-        expect(regionDirectoryCandidates("/w", "minecraft:overworld")).toEqual([join("/w", "region")]);
+        expect(regionDirectoryCandidates("/w", "minecraft:overworld")).toEqual([
+            join("/w", "region"),
+            join("/w", "dimensions", "minecraft", "overworld", "region"),
+        ]);
         expect(regionDirectoryCandidates("/w", "minecraft:the_nether")[0]).toBe(
             join("/w", "DIM-1", "region"),
         );
         expect(regionDirectoryCandidates("/w", "minecraft:the_end")[0]).toBe(
             join("/w", "DIM1", "region"),
+        );
+    });
+
+    // The layout the real 6.6 GB Andyville backup uses: every dimension under
+    // `dimensions/minecraft/<name>/region`, with the save's `region/` folder still present
+    // and empty. The root is tried first, so an ordinary save is unaffected.
+    it("finds a vanilla overworld kept under dimensions/, root first", () => {
+        expect(regionDirectoryCandidates("/w", "minecraft:overworld")[1]).toBe(
+            join("/w", "dimensions", "minecraft", "overworld", "region"),
         );
     });
 
