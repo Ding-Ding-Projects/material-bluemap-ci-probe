@@ -1,0 +1,94 @@
+{
+  "title": "material-bluemap CI probe",
+  "tagline": "A throwaway repository that runs material-bluemap's real workflows with no inherited state.",
+  "productRepository": "Ding-Ding-Projects/material-bluemap",
+  "primaryWorkflows": [
+    "Render world",
+    "CI",
+    "Pages"
+  ],
+  "reusableWorkflows": {
+    "BlueMap jars": "the Render world workflow",
+    "Render one wave of shards": "the Render world workflow"
+  },
+  "summary": [
+    "This repository is not the product. It is a disposable copy of material-bluemap whose only job is to run the product's own workflow files somewhere they have never run before, so that anything the product repository gets right by accident - a cached artifact, a setting somebody turned on months ago, a hard-coded name that happens to match - fails here instead of failing for the next person who forks it.",
+    "It is kept separate from the product repository because the failures worth catching are the ones that only happen the first time. A workflow cannot prove it works in a fresh repository from inside a repository where it already worked once, and a green run in a repository with warm caches, an existing Pages site and an established release history says nothing about a clone that has none of those.",
+    "The render side of this probe pulls a 6.6 GB world across repositories from a release that publishes it as four .zip.part.NNNN assets with a SHA256SUMS beside them, which is the largest and most fragile world path the product has."
+  ],
+  "proves": [
+    "The workflow files run at all in a repository with no cache, no prior run, no release history and no Pages site - the state that a fork actually starts from.",
+    "The documentation site build resolves its base path from the repository it is being built in rather than from a written-in name, so a differently-named repository publishes a site whose assets load. This probe is what found that bug: it built a site whose every asset pointed at /material-bluemap/ while the gate checked against the same hard-coded value and agreed with it.",
+    "The cross-repository release-asset world source: downloading a world published in another repository's release, verifying four numbered parts against the SHA256SUMS the release carries, refusing to join them if a part is missing or short, and unpacking the result.",
+    "That a repository which has never published Pages can be brought to a published site, and what the workflow token is and is not allowed to do on the way."
+  ],
+  "doesNotProve": [
+    "Anything about the rendered map's correctness. Whether the tiles are right is the product repository's test suite and its byte-for-byte oracle comparison; this probe only proves the pipeline runs.",
+    "Anything about the desktop application. No Electron build, no installer and no packaged artifact is exercised here.",
+    "Timing or cost on a warm repository. Every run here starts cold on purpose, so its durations are an upper bound and not a representative one.",
+    "That a render of this size succeeds end to end. Whether it currently does is on the cards above, read from the API - it is not asserted anywhere in this repository."
+  ],
+  "dispatch": {
+    "intro": "The render is started by hand, because it is long and expensive and there is no reason to run it on every push. From a checkout, or with --repo from anywhere:",
+    "command": "gh workflow run 'Render world' \\\n  --repo Ding-Ding-Projects/material-bluemap-ci-probe \\\n  -f world-source=release-asset \\\n  -f world-repository=cafepromenade/Andyville-World \\\n  -f world='andyville-backup-20260804-160001/andyville-world-20260804-160001.zip' \\\n  -f dimension=minecraft:overworld \\\n  -f map-id=andyville \\\n  -f map-name=Andyville \\\n  -f output=artifact",
+    "inputs": [
+      {
+        "name": "world-source",
+        "value": "release-asset",
+        "meaning": "Take the world from a GitHub release rather than from this repository's tree or a plain URL. This is the path worth probing because it is the one with parts, checksums and a second repository in it."
+      },
+      {
+        "name": "world-repository",
+        "value": "cafepromenade/Andyville-World",
+        "meaning": "The repository whose release holds the world. Blank would mean this repository; naming another is what makes this a cross-repository test, and it needs a token that can read that repository."
+      },
+      {
+        "name": "world",
+        "value": "andyville-backup-.../andyville-world-....zip",
+        "meaning": "Written as tag/asset. Without a tag the workflow takes the latest release. The asset named here is never downloaded as one file - it does not exist as one. The workflow fetches every <asset>.part.NNNN, checks them against SHA256SUMS, and joins them."
+      },
+      {
+        "name": "dimension",
+        "value": "minecraft:overworld",
+        "meaning": "Which dimension to render. The planner looks for region files belonging to that dimension and stops if there are none, rather than rendering an empty map."
+      },
+      {
+        "name": "map-id",
+        "value": "andyville",
+        "meaning": "Storage id, used in the output paths and in the concurrency group, so two renders of different maps do not queue behind each other."
+      },
+      {
+        "name": "output",
+        "value": "artifact",
+        "meaning": "Where the finished map goes. artifact keeps it as a run artifact; artifact-and-pages would also publish it, which in this repository would fight the status page you are reading for the one Pages site."
+      }
+    ]
+  },
+  "notes": [
+    {
+      "id": "mca",
+      "heading": "A world committed into a clone of the product repository loses every region file",
+      "body": [
+        "The product repository's .gitignore contains *.mca, because it generates test worlds and none of them belong in the tree. A probe made by cloning that repository inherits the rule. Commit a world into it and git takes the level.dat, the dimension folders and the directory structure, and silently drops every single region file.",
+        "Nothing warns you. The commit succeeds, the tree looks right, the workflow starts, and the render fails at the planning step with 'no region files for dimension' - which reads as a broken renderer and is a missing world. The fix is one negated rule in the probe's own .gitignore naming the world path; the tiny render probe carries exactly that.",
+        "This probe takes its world from a release asset rather than from the tree, so the rule does not bite here - but it is the same clone, with the same .gitignore, and it will bite the moment somebody commits a world into it."
+      ]
+    },
+    {
+      "id": "pages-token",
+      "heading": "The workflow token cannot create a Pages site",
+      "body": [
+        "In a repository that has never published Pages, actions/configure-pages with enablement: true fails with 'Create Pages site failed: Resource not accessible by integration'. The job's pages: write permission lets it publish to a site that exists; it does not let it bring one into being.",
+        "That failure reads as a broken build and is a repository setting nobody has turned on. Enabling Pages once with the API - a POST to /repos/{owner}/{repo}/pages with build_type: workflow - fixes it permanently, and is what was done here."
+      ]
+    },
+    {
+      "id": "one-site",
+      "heading": "A repository has one Pages site, and two workflows will fight over it",
+      "body": [
+        "This repository inherited the product's Pages workflow, which builds and deploys the documentation site. The status page you are reading is a second thing that wants the same site. Two workflows deploying to one Pages site do not merge - the last one to finish wins, and the site shows whichever that was.",
+        "So the inherited Pages workflow here builds the documentation site and runs its base-path gate, which is the part that has ever caught a bug, and stops before deploying. The status page owns the site. Both workflows still appear on this page with their real results."
+      ]
+    }
+  ]
+}
