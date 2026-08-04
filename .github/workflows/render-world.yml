@@ -122,10 +122,16 @@ jobs:
         with:
           submodules: recursive
 
+      # 25, because that is what the vendored BlueMap's Gradle toolchain declares
+      # (buildSrc/src/main/kotlin/bluemap.java.gradle.kts). Installing 21 here did not
+      # make the jar a 21 jar: Gradle honours its own toolchain and simply provisions a
+      # JDK 25 of its own, so the build succeeded and emitted class file version 69 while
+      # every job that had to RUN it was still on 21. Keeping the two in step is the
+      # whole point of naming a version here at all.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       - uses: gradle/actions/setup-gradle@v4
 
